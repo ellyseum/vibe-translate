@@ -1,0 +1,140 @@
+#!/bin/bash
+# Quick translation via Claude
+# Args are position-independent — it figures out what's what.
+# Examples:
+#   trans "hey what's up"                          → spanish (auto)
+#   trans "hola que tal"                           → english (auto)
+#   trans flirty "hey sexy"                        → spanish flirty
+#   trans japanese flirty "hey cutie" +romaji      → japanese flirty, romaji
+#   trans spanish french "te extraño"              → french (language pair)
+#   trans -f spanish -l french "te extraño"        → french (flags)
+#   echo "hello" | trans flirty                    → piped input
+#   cat en.json | trans --json japanese > ja.json  → JSON mode
+
+DEFAULT_LANG="${TRANS_DEFAULT_LANG:-spanish}"
+
+LANGS="spanish english french german italian portuguese japanese korean chinese arabic
+russian hindi thai vietnamese turkish polish dutch swedish norwegian danish finnish
+greek hebrew czech hungarian romanian ukrainian bulgarian croatian serbian slovak
+slovenian latvian lithuanian estonian albanian macedonian bosnian icelandic irish
+welsh scottish basque catalan galician maltese filipino tagalog indonesian malay
+swahili amharic yoruba zulu afrikaans persian urdu bengali tamil telugu kannada
+malayalam marathi gujarati punjabi nepali sinhala burmese khmer lao mongolian
+tibetan georgian armenian azerbaijani kazakh uzbek tajik kyrgyz turkmen hawaiian
+samoan maori tongan latin esperanto yiddish haitian creole luxembourgish"
+
+FROM="${TRANS_DEFAULT_FROM:-}"
+LANG=""
+TEXT=""
+MODEL="haiku"
+JSON_MODE=false
+EXTRAS=()
+POSITIONAL=()
+
+# Parse flags
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -f|--from)    FROM="$2"; shift 2 ;;
+    -l|--lang)    LANG="$2"; shift 2 ;;
+    -m|--model)   MODEL="$2"; shift 2 ;;
+    -e|--extra)   EXTRAS+=("$2"); shift 2 ;;
+    --json)       JSON_MODE=true; shift ;;
+    --)           shift; while [[ $# -gt 0 ]]; do EXTRAS+=("$1"); shift; done ;;
+    -h|--help)
+      echo "Usage: trans [language] [extras...] <text> [+extra...] [-- extras...]"
+      echo "  Args in any order. Detects languages and text automatically."
+      echo "  Single unquoted words that aren't a language become extras."
+      echo ""
+      echo "Flags:"
+      echo "  -f, --from    Source language (default: auto-detect)"
+      echo "  -l, --lang    Target language"
+      echo "  -m, --model   Claude model (haiku|sonnet|opus, default: haiku)"
+      echo "  -e, --extra   Extra instruction (repeatable)"
+      echo "  --json        Translate JSON values, preserve keys and structure"
+      echo "  -h, --help    Show this help"
+      echo ""
+      echo "  trans flirty \"hey sexy\"                    → spanish flirty"
+      echo "  trans japanese flirty \"hey cutie\" +romaji  → japanese flirty romaji"
+      echo "  trans korean \"good morning\" -- honorific   → korean honorific"
+      echo ""
+      echo "Languages: $LANGS"
+      exit 0
+      ;;
+    *)  POSITIONAL+=("$1"); shift ;;
+  esac
+done
+
+# Smart detect on positional args
+for arg in "${POSITIONAL[@]}"; do
+  # +prefix = extra
+  if [[ "$arg" == +* ]]; then
+    EXTRAS+=("${arg#+}")
+    continue
+  fi
+
+  matched=false
+
+  for l in $LANGS; do
+    if [ "$arg" = "$l" ]; then
+      if [ -z "$LANG" ]; then
+        LANG="$arg"
+      elif [ -z "$FROM" ]; then
+        # Second language seen — first was actually source, this is target
+        FROM="$LANG"
+        LANG="$arg"
+      fi
+      matched=true
+      break
+    fi
+  done
+
+  if ! $matched; then
+    # Multi-word args (quoted) are always text
+    if [[ "$arg" == *" "* ]]; then
+      [ -n "$TEXT" ] && TEXT="$TEXT $arg" || TEXT="$arg"
+    else
+      # Single word: could be text or an extra — queue it
+      [ -n "$TEXT" ] && EXTRAS+=("$arg") || TEXT="$arg"
+    fi
+  fi
+done
+
+# Read from stdin if no text and not a terminal
+if [ -z "$TEXT" ] && [ ! -t 0 ]; then
+  TEXT="$(cat)"
+fi
+
+if [ -z "$TEXT" ]; then
+  echo "Usage: trans [language] [extras...] <text> [+extra...] [-- extras...]"
+  echo "  Also accepts piped input: echo \"hello\" | trans flirty"
+  echo "  Run 'trans -h' for full help."
+  exit 1
+fi
+
+FROM_CLAUSE=""
+[ -n "$FROM" ] && FROM_CLAUSE="from $FROM "
+TARGET="${LANG:-$DEFAULT_LANG}"
+
+if $JSON_MODE; then
+  if [ -z "$LANG" ] && [ -z "$FROM" ]; then
+    PROMPT="Detect the language of this JSON's string values and translate them to $DEFAULT_LANG. If already in $DEFAULT_LANG, translate to English."
+  else
+    PROMPT="Translate all string values in this JSON ${FROM_CLAUSE}to $TARGET."
+  fi
+  if [ ${#EXTRAS[@]} -gt 0 ]; then
+    PROMPT="$PROMPT Style/instructions: ${EXTRAS[*]}."
+  fi
+  PROMPT="$PROMPT Preserve all keys, structure, and nesting exactly. Only translate the string values. Output valid JSON only, no markdown fences, no explanation: $TEXT"
+else
+  if [ -z "$LANG" ] && [ -z "$FROM" ]; then
+    PROMPT="Detect the language of this text and translate it to $DEFAULT_LANG. If it's already in $DEFAULT_LANG, translate to English."
+  else
+    PROMPT="Translate ${FROM_CLAUSE}to $TARGET."
+  fi
+  if [ ${#EXTRAS[@]} -gt 0 ]; then
+    PROMPT="$PROMPT Style/instructions: ${EXTRAS[*]}."
+  fi
+  PROMPT="$PROMPT Sound natural, like a real person texting. Lowercase, minimal punctuation, use abbreviations where natural. Just give the translation, nothing else: $TEXT"
+fi
+
+claude -p --model "$MODEL" "$PROMPT"
