@@ -1,10 +1,8 @@
 # vibe-translate
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![Powered by Claude](https://img.shields.io/badge/Powered%20by-Claude-blueviolet)](https://docs.anthropic.com/en/docs/claude-code)
+[![quality](https://github.com/ellyseum/vibe-translate/actions/workflows/quality.yml/badge.svg)](https://github.com/ellyseum/vibe-translate/actions/workflows/quality.yml) [![license](https://img.shields.io/github/license/ellyseum/vibe-translate)](LICENSE)
 
-Google Translate sounds like a school teacher. This doesn't.
-
-A CLI translation tool powered by Claude that actually sounds like a real person texting. Supports any language, vibes, and freeform style instructions — with args in any order.
+`trans` is a bash command-line translator that sends your text to the `claude` CLI with a target language, an optional vibe such as flirty or formal, and freeform style instructions, so the output reads like a person texting instead of a phrasebook. Arguments can come in any order.
 
 ## Examples
 
@@ -109,4 +107,8 @@ It's a bash script. The arg parsing is deterministic — languages, extras, and 
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+---
+
+By [ellyseum](https://github.com/ellyseum). This repository does not accept outside contributions; issues are welcome.
